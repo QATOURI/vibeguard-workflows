@@ -1,0 +1,55 @@
+name: Reusable SonarQube Scan
+
+on:
+  workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: true
+      SONAR_HOST_URL:
+        required: true
+
+jobs:
+  sonarqube:
+    name: SonarQube Static Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Prepare SonarQube Project Key
+        id: sonar-meta
+        run: |
+          echo "project_key=${GITHUB_REPOSITORY//\//_}" >> "$GITHUB_OUTPUT"
+          echo "project_name=${GITHUB_REPOSITORY#*/}" >> "$GITHUB_OUTPUT"
+          if [ -f sonar-project.properties ] && grep -Eq '^[[:space:]]*sonar\.sources[[:space:]]*=' sonar-project.properties; then
+            echo "extra_args=" >> "$GITHUB_OUTPUT"
+          else
+            echo "extra_args=-Dsonar.sources=. -Dsonar.exclusions=docs/SONAR_REPORT.md,**/node_modules/**,**/dist/**,**/build/**,**/.next/**,**/package-lock.json,**/yarn.lock,**/pnpm-lock.yaml,**/Cargo.lock" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache SonarQube packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar-${{ hashFiles('**/sonar-project.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-sonar-
+
+      - name: ShellCheck (if shell scripts exist)
+        if: hashFiles('scripts/*.sh') != ''
+        run: shellcheck scripts/*.sh
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v7
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        with:
+          args: >
+            -Dsonar.projectKey=${{ steps.sonar-meta.outputs.project_key }}
+            -Dsonar.projectName=${{ steps.sonar-meta.outputs.project_name }}
+            ${{ steps.sonar-meta.outputs.extra_args }}

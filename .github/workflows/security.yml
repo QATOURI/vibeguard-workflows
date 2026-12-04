@@ -1,0 +1,50 @@
+name: Reusable Trivy Security Scan
+
+on:
+  workflow_call:
+    inputs:
+      severity:
+        type: string
+        required: false
+        default: 'HIGH,CRITICAL'
+      ignore-unfixed:
+        type: boolean
+        required: false
+        default: true
+      exit-code:
+        type: string
+        required: false
+        default: '1'
+
+jobs:
+  trivy-fs:
+    name: Trivy Vulnerability, Secret & Misconfig Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Get Cache Date
+        id: cache-date
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Trivy DB
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/trivy
+          key: ${{ runner.os }}-trivy-db-${{ steps.cache-date.outputs.date }}
+          restore-keys: |
+            ${{ runner.os }}-trivy-db-
+
+      - name: Run Trivy Filesystem Security Scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          scanners: 'vuln,secret,misconfig'
+          severity: ${{ inputs.severity }}
+          ignore-unfixed: ${{ inputs.ignore-unfixed }}
+          exit-code: ${{ inputs.exit-code }}
+          cache-dir: '~/.cache/trivy'
